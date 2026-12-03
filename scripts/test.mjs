@@ -6,13 +6,21 @@ import { createServer } from 'node:net';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { executeTask, validateConfig, command, childEnvironment, authHeader, gitAuthEnvironment, codexProjects, projectRepository, taskTitle, fileReferencePath, validateFeatureParent, resolveCodexPath } from './core.mjs';
+import { executeTask, validateConfig, command, childEnvironment, authHeader, gitAuthEnvironment, codexProjects, projectRepository, taskTitle, fileReferencePath, validateFeatureParent, resolveCodexPath } from '../core.mjs';
+
+const projectRoot = new URL('../', import.meta.url);
 test('resolves replaced desktop Codex executable and preserves custom paths',()=>{
   const dir=mkdtempSync(path.join(tmpdir(),'codex-path-'));
   try {
     const bin=path.join(dir,'OpenAI','Codex','bin');
     const current=path.join(bin,'abcdef0123456789','codex.exe');
     mkdirSync(path.dirname(current),{recursive:true}); writeFileSync(current,'');
+    assert.equal(resolveCodexPath('codex',dir,''),current);
+    if (process.platform === 'win32') {
+      const pathExecutable=path.join(dir,'codex.exe');
+      writeFileSync(pathExecutable,'');
+      assert.equal(resolveCodexPath('codex',dir,`"${dir}"`),pathExecutable);
+    }
     assert.equal(resolveCodexPath(path.join(bin,'1234567890abcdef','codex.exe'),dir),current);
     assert.equal(resolveCodexPath('custom-codex',dir),'custom-codex');
   } finally { rmSync(dir,{recursive:true,force:true}); }
@@ -32,7 +40,7 @@ test('file references normalize Windows links and line numbers',()=>{
 });
 test('shutdown refuses unfinished tasks and exits when idle', async()=>{
   const dir=mkdtempSync(path.join(tmpdir(),'task-pilot-shutdown-'));
-  for(const file of ['server.mjs','core.mjs','config.example.json']) copyFileSync(new URL(file,import.meta.url),path.join(dir,file));
+  for(const file of ['server.mjs','core.mjs','config.example.json']) copyFileSync(new URL(file,projectRoot),path.join(dir,file));
   const sock=createServer(); await new Promise(resolve=>sock.listen(0,'127.0.0.1',resolve)); const port=sock.address().port; await new Promise(resolve=>sock.close(resolve));
   const origin=`http://127.0.0.1:${port}`, server=spawn(process.execPath,['server.mjs'],{cwd:dir,env:{...childEnvironment(),TASK_PILOT_PORT:String(port)},stdio:'ignore'});
   const post=()=>fetch(origin+'/api/shutdown',{method:'POST',headers:{origin,'content-type':'application/json'},body:'{}'});
@@ -52,8 +60,8 @@ test('shutdown refuses unfinished tasks and exits when idle', async()=>{
 });
 test('changes concurrency while tasks run and respects a lowered limit', async()=>{
   const dir=mkdtempSync(path.join(tmpdir(),'task-pilot-parallel-'));
-  for(const file of ['server.mjs','config.example.json']) copyFileSync(new URL(file,import.meta.url),path.join(dir,file));
-  const core=readFileSync(new URL('core.mjs',import.meta.url),'utf8').split('export async function executeTask(')[0];
+  for(const file of ['server.mjs','config.example.json']) copyFileSync(new URL(file,projectRoot),path.join(dir,file));
+  const core=readFileSync(new URL('core.mjs',projectRoot),'utf8').split('export async function executeTask(')[0];
   writeFileSync(path.join(dir,'core.mjs'),core+`export async function executeTask(task,c,dataDir,{update,signal}) { update({status:'coding'}); await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true})); throw Error('stopped'); }`);
   const {mkdirSync}=await import('node:fs'); mkdirSync(path.join(dir,'data'));
   const db=new DatabaseSync(path.join(dir,'data','tasks.sqlite')); db.exec('CREATE TABLE tasks (id TEXT PRIMARY KEY, payload TEXT NOT NULL)');
@@ -99,7 +107,7 @@ test('password only enters scoped Git authentication environment',async()=>{
 });
 test('credentials stay private, are bound to a host, and config changes retain other settings', async()=>{
   const dir=mkdtempSync(path.join(tmpdir(),'task-pilot-server-'));
-  for(const file of ['server.mjs','core.mjs','config.example.json']) copyFileSync(new URL(file,import.meta.url),path.join(dir,file));
+  for(const file of ['server.mjs','core.mjs','config.example.json']) copyFileSync(new URL(file,projectRoot),path.join(dir,file));
   const sock=createServer(); await new Promise(resolve=>sock.listen(0,'127.0.0.1',resolve)); const port=sock.address().port; await new Promise(resolve=>sock.close(resolve));
   const origin=`http://127.0.0.1:${port}`;
   const start=()=>spawn(process.execPath,['server.mjs'],{cwd:dir,env:{...childEnvironment(),TASK_PILOT_PORT:String(port)},stdio:'ignore'});
@@ -198,7 +206,7 @@ test('tasks run only Codex in the selected project without inherited verificatio
     assert.equal(updates.at(-1).status,'review');
     assert.ok(updates.some(u=>u.title==='修复 | 修复筛选问题'));
     assert.equal(calls.length,1);
-    assert.equal(calls[0].exe,'codex');
+    assert.equal(calls[0].exe,resolveCodexPath(config.codexPath));
     assert.equal(calls[0].cwd,dir);
     assert.ok(calls[0].args.includes('--skip-git-repo-check'));
     assert.equal(calls[0].args[calls[0].args.indexOf('--sandbox')+1],'danger-full-access');

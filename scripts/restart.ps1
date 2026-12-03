@@ -1,8 +1,9 @@
 ﻿$ErrorActionPreference = 'Stop'
-Set-Location -LiteralPath $PSScriptRoot
+$projectRoot = Split-Path -Parent $PSScriptRoot
+Set-Location -LiteralPath $projectRoot
 $port = if ($env:TASK_PILOT_PORT) { [int]$env:TASK_PILOT_PORT } else { 4317 }
 $origin = "http://127.0.0.1:$port"
-$lock = Join-Path $PSScriptRoot 'data/server.lock'
+$lock = Join-Path $projectRoot 'data/server.lock'
 if (Test-Path -LiteralPath $lock) {
   $serverId = [int](Get-Content -LiteralPath $lock)
   $serverProcess = Get-CimInstance Win32_Process -Filter "ProcessId=$serverId"
@@ -16,7 +17,7 @@ if (Test-Path -LiteralPath $lock) {
   }
 }
 $node = (Get-Command node -CommandType Application | Select-Object -First 1).Source
-Start-Process -FilePath $node -ArgumentList 'server.mjs' -WorkingDirectory $PSScriptRoot -WindowStyle Hidden
+Start-Process -FilePath $node -ArgumentList 'server.mjs' -WorkingDirectory $projectRoot -WindowStyle Hidden
 for ($i = 0; $i -lt 50; $i++) {
   try {
     $state = Invoke-RestMethod -Uri "$origin/api/state" -TimeoutSec 1

@@ -58,11 +58,19 @@ export function childEnvironment() {
   return Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(GITEA_|TASK_PILOT_|GIT_CONFIG_|GIT_TRACE|GIT_CURL_VERBOSE)/i.test(k)));
 }
 
-export function resolveCodexPath(configured, localAppData = process.env.LOCALAPPDATA) {
+export function resolveCodexPath(configured, localAppData = process.env.LOCALAPPDATA, searchPath = process.env.PATH) {
+  const automatic = configured === 'codex';
+  if (automatic && process.platform === 'win32') {
+    for (const entry of (searchPath ?? '').split(path.delimiter)) {
+      const directory = entry.replace(/^"(.*)"$/, '$1');
+      if (!path.isAbsolute(directory)) continue;
+      const executable = path.join(directory, 'codex.exe');
+      if (statSync(executable, {throwIfNoEntry:false})?.isFile()) return executable;
+    }
+  }
   if (!localAppData) return configured;
   const bin = path.join(localAppData, 'OpenAI', 'Codex', 'bin');
-  const relative = path.relative(bin, configured);
-  if (!/^[a-f0-9]{16}[\\/]codex\.exe$/i.test(relative)) return configured;
+  if (!automatic && !/^[a-f0-9]{16}[\\/]codex\.exe$/i.test(path.relative(bin, configured))) return configured;
   try {
     const candidates = readdirSync(bin, {withFileTypes:true}).filter(entry => entry.isDirectory() && /^[a-f0-9]{16}$/i.test(entry.name))
       .map(entry => path.join(bin, entry.name, 'codex.exe')).filter(file => existsSync(file))
@@ -77,7 +85,7 @@ export function authHeader(env = process.env) {
     return `Basic ${Buffer.from(`${env.GITEA_USERNAME}:${env.GITEA_PASSWORD}`).toString('base64')}`;
   }
   if (env.GITEA_TOKEN) return `token ${env.GITEA_TOKEN}`;
-  throw Error('请运行 start.ps1 配置 Gitea 账号密码或令牌，再重启平台');
+  throw Error('请运行 scripts/start.ps1 配置 Gitea 账号密码或令牌，再重启平台');
 }
 
 export function authConfigured() { return !!(process.env.GITEA_TOKEN || (process.env.GITEA_USERNAME && process.env.GITEA_PASSWORD)); }

@@ -1,5 +1,5 @@
 @echo off
-cd /d "%~dp0"
+cd /d "%~dp0.."
 node server.mjs
 set "start_exit_code=%errorlevel%"
 if "%start_exit_code%"=="0" exit /b 0

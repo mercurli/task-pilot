@@ -147,7 +147,6 @@ async function refresh() {
   savedConfig = s.config;
   if(JSON.stringify(availableModels)!==JSON.stringify(s.models || [])) { availableModels=s.models || []; setModels(); }
   if (!initialized) { for(const [k,v] of Object.entries(s.config)) if($('#configForm').elements[k]) $('#configForm').elements[k].value=v; initialized=true; resizeTextareas(); updateSubmitButtons(); }
-  $('#tokenState').textContent=s.authConfigured?`${s.authMode}已配置`:'尚未配置账号密码或令牌';
   $('#allCount').textContent=s.tasks.length;
   $('#unfinishedCount').textContent=s.tasks.filter(t=>t.status!=='completed').length;
   const weekStart=new Date();weekStart.setHours(0,0,0,0);weekStart.setDate(weekStart.getDate()-(weekStart.getDay()+6)%7);
@@ -418,35 +417,6 @@ $('#continueMessage').addEventListener('keydown',event=>{
 $('#continueForm').onsubmit=e=>{e.preventDefault();act(async()=>{const id=selectedLog, field=$('#continueMessage'), button=e.target.querySelector('button');continueSubmitting=true;updateSubmitButtons();$('#continueNotice').textContent='';try{await api(`/api/tasks/${id}/continue`,{message:field.value,model:e.target.elements.model.value,attachments:await encodeAttachments(continueFiles)});rememberModel(e.target.elements.model.value);field.value='';clearFiles(continueFiles,'#continueAttachmentList');$('#continueForm').hidden=true;await refresh();requestAnimationFrame(()=>{if(selectedLog!==id)return;const messages=document.querySelectorAll('#log .log-user');messages[messages.length-1]?.scrollIntoView({block:'start',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});});}catch(error){$('#continueNotice').textContent=error.message;}finally{continueSubmitting=false;updateSubmitButtons();}});};
 async function saveConfig(form) { const values=Object.fromEntries(new FormData(form)); for (const key of ['timeoutMinutes','maxConcurrentTasks']) if (key in values) values[key]=Number(values[key]); const next={...savedConfig,...values}; await api('/api/config',next); savedConfig=next; await refresh(); }
 $('#configForm').onsubmit=e=>{e.preventDefault();act(async()=>{await saveConfig(e.target);notice('基础配置已保存。');});};
-const authTrigger=$('#authModeTrigger'), authOptions=$('#authModeOptions');
-const authItems=[...authOptions.querySelectorAll('[role=option]')];
-let activeAuth=0;
-function updateAuthOptions() {
-  const value=$('#authMode').value;
-  $('#authModeValue').textContent=authItems.find(item=>item.dataset.value===value).firstChild.textContent;
-  authItems.forEach((item,i)=>{item.setAttribute('aria-selected',String(item.dataset.value===value));item.classList.toggle('is-active',i===activeAuth);});
-  authTrigger.setAttribute('aria-activedescendant',authItems[activeAuth].id);
-}
-function closeAuthOptions() {authOptions.hidden=true;authTrigger.setAttribute('aria-expanded','false');authTrigger.removeAttribute('aria-activedescendant');}
-function openAuthOptions() {activeAuth=authItems.findIndex(item=>item.dataset.value===$('#authMode').value);updateAuthOptions();authOptions.hidden=false;authTrigger.setAttribute('aria-expanded','true');}
-function chooseAuthOption(index) {$('#authMode').value=authItems[index].dataset.value;$('#authMode').onchange();closeAuthOptions();authTrigger.focus();}
-authTrigger.addEventListener('click',()=>authOptions.hidden?openAuthOptions():closeAuthOptions());
-authTrigger.addEventListener('keydown',event=>{
-  if (['ArrowDown','ArrowUp','Home','End'].includes(event.key)) {
-    event.preventDefault();
-    if(authOptions.hidden) openAuthOptions();
-    else {activeAuth=event.key==='Home'?0:event.key==='End'?authItems.length-1:(activeAuth+(event.key==='ArrowDown'?1:-1)+authItems.length)%authItems.length;updateAuthOptions();}
-  } else if(event.key==='Escape'&&!authOptions.hidden){event.preventDefault();closeAuthOptions();}
-  else if(event.key==='Enter'&&!authOptions.hidden){event.preventDefault();chooseAuthOption(activeAuth);}
-});
-authOptions.addEventListener('mousedown',event=>event.preventDefault());
-authItems.forEach((item,i)=>item.addEventListener('click',()=>chooseAuthOption(i)));
-document.addEventListener('pointerdown',event=>{if(!event.target.closest('.select-field'))closeAuthOptions();});
-authTrigger.addEventListener('blur',closeAuthOptions);
-$('#authMode').onchange=()=>{activeAuth=authItems.findIndex(item=>item.dataset.value===$('#authMode').value);updateAuthOptions();const token=$('#authMode').value==='token';$('#usernameField').hidden=token;$('#authForm').elements.username.required=!token;$('#secretLabel').firstChild.textContent=token?'访问令牌':'密码';$('#authForm').elements.secret.autocomplete=token?'off':'current-password';updateSubmitButtons();};
-$('#authMode').onchange();
-$('#authForm').onsubmit=e=>{e.preventDefault();act(async()=>{const input=Object.fromEntries(new FormData(e.target));await api('/api/auth',input);e.target.elements.secret.value='';updateSubmitButtons();await refresh();notice('认证已保存。');});};
-$('#clearAuth').onclick=()=>act(async()=>{await api('/api/auth',{mode:'clear'});$('#authForm').reset();$('#authMode').onchange();await refresh();notice('认证已清除。');});
 $('#check').onclick=()=>act(async()=>{notice('正在检查…');notice((await api('/api/check',{})).message);});
 let attachments=[], continueFiles=[];
 function renderAttachments(files, selector){

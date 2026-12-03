@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-$taskPilotLock = Join-Path $PSScriptRoot 'data/server.lock'
+$taskPilotLock = Join-Path (Split-Path -Parent $PSScriptRoot) 'data/server.lock'
 if (Test-Path -LiteralPath $taskPilotLock) {
   $taskPilotProcessId = [int](Get-Content -LiteralPath $taskPilotLock)
   $taskPilotProcess = Get-CimInstance Win32_Process -Filter "ProcessId=$taskPilotProcessId"

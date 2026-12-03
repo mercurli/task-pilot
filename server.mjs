@@ -120,7 +120,7 @@ async function pump() {
   finally { const current=get(task.id); update(task.id, { finishedAt: new Date().toISOString(), runs:[...(current.runs || []),snapshotRun(current)] }); active.delete(task.id); setImmediate(pump); }
 }
 const port = Number(process.env.TASK_PILOT_PORT || 4317);
-const origin = `http://127.0.0.1:${port}`;
+const listenAddress = process.env.TASK_PILOT_LOCAL_ONLY === '1' ? '127.0.0.1' : '0.0.0.0';
 function saveAttachments(input, id) {
 const files = input.attachments ?? [];
 if (!Array.isArray(files) || files.length > 20) throw Error('附件最多 20 个');
@@ -146,7 +146,10 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' blob:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
   const json = (value, status=200) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(value)); };
   try {
-    if (req.headers.host !== `127.0.0.1:${port}`) return json({ error:'请使用本机 127.0.0.1 地址访问' }, 403);
+    const endpoint = `${req.socket.localAddress}:${req.socket.localPort}`;
+    const requestOrigin = new URL(`http://${endpoint}`);
+    if (req.headers.host !== endpoint && req.headers.host !== requestOrigin.host) return json({ error:'请使用服务的 IPv4 地址访问' }, 403);
+    const origin = requestOrigin.origin;
     if (req.headers.origin && req.headers.origin !== origin) return json({ error:'跨站请求已拒绝' }, 403);
     if (!['GET','HEAD'].includes(req.method) && (req.headers.origin !== origin || req.headers['content-type'] !== 'application/json')) return json({ error:'请求来源或类型不合法' },403);
     const url = new URL(req.url, origin);
@@ -160,6 +163,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (shuttingDown) return json({error:'服务正在关闭'},503);
     if (req.method === 'POST' && url.pathname === '/api/shutdown') {
+      if (req.socket.remoteAddress !== '127.0.0.1') return json({error:'只能在服务所在机器上重启'},403);
       if (active.size || all().some(t=>['queued','preparing','coding','verifying','publishing'].includes(t.status))) throw Error('存在运行或排队的任务，无法重启');
       shuttingDown = true;
       json({ok:true});
@@ -305,5 +309,5 @@ const server = http.createServer(async (req, res) => {
     json({error:'未找到'},404);
   } catch (e) { json({error:e.message},400); }
 });
-server.listen(port,'127.0.0.1',()=> { console.log(`Task Pilot: ${origin}`); pump(); });
+server.listen(port,listenAddress,()=> { console.log(`Task Pilot: ${listenAddress}:${server.address().port}`); pump(); });
 for (const sig of ['SIGINT','SIGTERM']) process.on(sig,()=> { for (const controller of active.values()) controller.abort(); server.close(); setTimeout(()=>process.exit(),2000).unref(); });
