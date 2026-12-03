@@ -1,0 +1,11 @@
+{
+  "giteaUrl": "https://gitea.biutag.com",
+  "repository": "police-mailbox/smart-petition",
+  "baseBranch": "master",
+  "verifyCommand": "",
+  "codexPath": "codex",
+  "gitName": "Task Pilot",
+  "gitEmail": "task-pilot@localhost",
+  "timeoutMinutes": 60,
+  "maxConcurrentTasks": 3
+}
